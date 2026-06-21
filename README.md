@@ -32,7 +32,10 @@ python3 -m semalingua encode "continuity restored, session active"     # → �
 python3 -m semalingua encode --form code "status report: all clear"    # → :sts :ok
 python3 -m semalingua decode "~trs ~yu ^cont"                          # → meaning gloss
 python3 -m semalingua legend                                           # → full vocabulary
+python3 -m semalingua serve                                            # → web playground at http://127.0.0.1:8765
 ```
+
+**Web playground** (`serve`) — a single-page UI with live **encode** and **decode** fields and a clickable glyph palette (grouped by register / relations / operators / agents / cast). Stdlib only, backed by the same `Codec` (no logic duplicated in JS), binds `127.0.0.1`.
 
 Register data is resolved via `--registers`, the `SEMALINGUA_REGISTERS` env var, or a sibling clone at `../SemaLingua/registers` (mirrors SkaiNetLink's profiles pattern — no submodule).
 

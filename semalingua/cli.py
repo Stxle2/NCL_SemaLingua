@@ -24,6 +24,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("legend", help="print the loaded register vocabulary")
 
+    srv = sub.add_parser("serve", help="launch the web playground (encode/decode fields)")
+    srv.add_argument("--port", type=int, default=8765)
+    srv.add_argument("--host", default="127.0.0.1")
+
     return parser
 
 
@@ -42,6 +46,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "legend":
         print(codec.legend())
         return 0
+    if args.command == "serve":
+        from semalingua import web
+        return web.serve(port=args.port, host=args.host, registers_path=args.registers)
 
     parser.error("Unsupported command")
     return 2
