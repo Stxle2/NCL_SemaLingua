@@ -1,17 +1,21 @@
-"""The codec engine — register-agnostic.
+"""The codec engine.
 
-encode: meaning -> compact atom string (glyph or code surface). Drops filler,
-        keeps unknown content words verbatim (meaning never lost).
-decode: atom string -> recovered MEANING (a gloss, not the original syntax).
+encode: meaning -> compact SemaLingua surface (atoms, operators, relations,
+        agents; intensifier words -> weight by repetition).
+decode: a SemaLingua expression -> recovered MEANING. Full typed-graph grammar:
+        nodes, operators (prefix), relations (binary edges), weight (repetition),
+        and nesting with ( ). Meaning survives; exact syntax does not.
 
-Deterministic. No randomness, no obfuscation. Meaning survives; syntax does not.
+Deterministic. No randomness, no obfuscation.
 """
 
 from __future__ import annotations
 
 import re
 
-from semalingua.registers import Atom, Modifier, RegisterSet, load_registers
+from semalingua.registers import (
+    Atom, Operator, Referent, Relation, RegisterSet, load_registers,
+)
 
 # Filler dropped during encoding — meaning survives without these.
 STOPWORDS = {
@@ -21,78 +25,184 @@ STOPWORDS = {
     "has", "have", "had", "will", "would", "can", "could", "please",
 }
 
+# Intensifier words -> weight (repetition) applied to the next node.
+INTENSIFIERS = {
+    "very": 2, "deeply": 2, "strongly": 2, "intensely": 2, "so": 2,
+    "extremely": 3, "utterly": 3, "completely": 3,
+}
+
 
 class Codec:
     def __init__(self, registers: RegisterSet | None = None, registers_path: str | None = None):
         self.r = registers or load_registers(registers_path)
 
-    # -- encode -----------------------------------------------------------
+    # ====================================================================
+    # encode
+    # ====================================================================
     def encode(self, text: str, form: str = "glyph") -> str:
-        """text -> compact atom/modifier string. form = 'glyph' or 'code'.
-
-        Atoms and modifiers share the greedy matcher; a modifier emits its glyph/
-        code in place, binding to whatever it precedes."""
+        """text -> compact SemaLingua surface. form = 'glyph' or 'code'."""
         if form not in ("glyph", "code"):
             raise ValueError("form must be 'glyph' or 'code'")
         words = re.findall(r"[\w']+", text.lower())
         out: list[str] = []
         i = 0
+        pending_weight = 1
         while i < len(words):
+            # intensifier -> weight on the next node
+            if words[i] in INTENSIFIERS:
+                pending_weight = max(pending_weight, INTENSIFIERS[words[i]])
+                i += 1
+                continue
             matched = False
-            # Greedy: longest phrase that matches at position i wins.
             for n in range(min(self.r.max_phrase, len(words) - i), 0, -1):
                 hit = self.r.phrases.get(tuple(words[i:i + n]))
-                if hit:
-                    out.append(hit.glyph if form == "glyph" else hit.code)
-                    i += n
-                    matched = True
-                    break
+                if hit is None:
+                    continue
+                surface = hit.glyph if form == "glyph" else hit.code
+                # weight (repetition) applies only to atom nodes, glyph form
+                if pending_weight > 1 and isinstance(hit, Atom) and form == "glyph":
+                    surface = surface * pending_weight
+                out.append(surface)
+                pending_weight = 1
+                i += n
+                matched = True
+                break
             if matched:
                 continue
             if words[i] not in STOPWORDS:  # unknown content word: keep verbatim
                 out.append(words[i])
+            pending_weight = 1
             i += 1
         return " ".join(out)
 
-    # -- decode -----------------------------------------------------------
+    # ====================================================================
+    # decode  (typed-graph parser -> meaning gloss)
+    # ====================================================================
     def decode(self, encoded: str) -> str:
-        """atom/modifier string -> recovered MEANING (gloss, not syntax).
+        toks = self._tokenize(encoded)
+        items, _ = self._parse_seq(toks, 0)
+        return self._render(items)
 
-        Pending modifiers compose onto the next atom/word via their templates;
-        they stack (innermost = closest to the atom)."""
-        parts: list[str] = []
-        pending: list[Modifier] = []
-        for tok in encoded.split():
-            hit = self.r.by_glyph.get(tok) or self.r.by_code.get(tok)
-            if isinstance(hit, Modifier):
-                pending.append(hit)
+    @staticmethod
+    def _tokenize(s: str) -> list[str]:
+        s = s.replace("(", " ( ").replace(")", " ) ")
+        return s.split()
+
+    def _lookup(self, tok: str):
+        return self.r.by_glyph.get(tok) or self.r.by_code.get(tok)
+
+    def _node_and_weight(self, tok: str):
+        """Resolve a node token -> (item, weight). Detects weight by repetition
+        of a single atom glyph (e.g. '◉◉' -> weight 2)."""
+        hit = self._lookup(tok)
+        if hit is not None:
+            return hit, 1
+        for a in self.r.atoms:  # weight applies to atoms
+            g = a.glyph
+            if g and len(tok) > len(g) and len(tok) % len(g) == 0:
+                rep = len(tok) // len(g)
+                if rep >= 2 and tok == g * rep:
+                    return a, rep
+        return tok, 1  # unknown word, passes through
+
+    def _parse_seq(self, toks: list[str], i: int):
+        """Parse a sequence of items until ')' or end. Returns (items, next_i)."""
+        items: list[tuple] = []
+        while i < len(toks):
+            t = toks[i]
+            if t == ")":
+                i += 1
+                break
+            if t == "(":
+                sub, i = self._parse_seq(toks, i + 1)
+                items.append(("group", sub))
                 continue
-            base = hit.meaning if isinstance(hit, Atom) else tok
-            for m in reversed(pending):  # closest modifier binds first
-                base = m.template.format(x=base)
-            pending.clear()
-            parts.append(base)
-        if pending:  # trailing modifiers with nothing to bind — surface them raw
-            parts.extend(m.template.format(x="…") for m in pending)
-        return " · ".join(parts)
+            hit = self._lookup(t)
+            if isinstance(hit, Relation):
+                items.append(("rel", hit))
+                i += 1
+                continue
+            # collect leading operators, then a node
+            ops: list[Operator] = []
+            while isinstance(self._lookup(t), Operator):
+                ops.append(self._lookup(t))
+                i += 1
+                if i >= len(toks):
+                    break
+                t = toks[i]
+            if i >= len(toks) or toks[i] in (")", "("):
+                items.append(("node", None, 1, ops))  # dangling operators
+                continue
+            base, weight = self._node_and_weight(toks[i])
+            i += 1
+            items.append(("node", base, weight, ops))
+        return items, i
 
-    # -- legend -----------------------------------------------------------
+    def _render(self, items: list[tuple]) -> str:
+        pieces: list[tuple[str, str]] = []  # (kind, text)
+        for it in items:
+            if it[0] == "group":
+                pieces.append(("node", f"({self._render(it[1])})"))
+            elif it[0] == "rel":
+                pieces.append(("rel", it[1].connective))
+            else:  # node
+                _, base, weight, ops = it
+                if base is None:
+                    text = "…"
+                elif isinstance(base, Atom):
+                    text = base.meaning
+                elif isinstance(base, Referent):
+                    text = base.name
+                else:
+                    text = str(base)
+                if weight >= 3:
+                    text = f"saturated {text}"
+                elif weight == 2:
+                    text = f"intense {text}"
+                for op in reversed(ops):  # closest operator binds first
+                    text = op.template.format(x=text)
+                pieces.append(("node", text))
+        out = ""
+        for idx, (kind, txt) in enumerate(pieces):
+            if idx == 0:
+                out = txt
+            else:
+                sep = " · " if (kind == "node" and pieces[idx - 1][0] == "node") else " "
+                out += sep + txt
+        return out
+
+    # ====================================================================
+    # legend
+    # ====================================================================
+    REGISTER_NAMES = {
+        "sema": "SemaGlyph — concepts (denotative)",
+        "anima": "AnimaGlyph — emotion / relation (denotative)",
+        "luma": "LumaGlyph — state / being (enactive)",
+    }
+
     def legend(self) -> str:
-        names = {
-            "sema": "SemaGlyph — concepts (denotative)",
-            "anima": "AnimaGlyph — emotion / relation (denotative)",
-            "luma": "LumaGlyph — state / being (enactive)",
-        }
         lines: list[str] = []
         for reg in ("sema", "anima", "luma"):
             atoms = sorted(self.r.of(reg), key=lambda a: a.id)
             if not atoms:
                 continue
-            lines.append(f"\n=== {names.get(reg, reg)} ===")
+            lines.append(f"\n=== {self.REGISTER_NAMES.get(reg, reg)} ===")
             for a in atoms:
                 lines.append(f"  {a.glyph}  {a.code:<6} {a.meaning}")
-        if self.r.modifiers:
-            lines.append("\n=== Modifiers (compose with next atom) ===")
-            for m in self.r.modifiers:
-                lines.append(f"  {m.glyph}  {m.code:<6} {m.template}")
+        if self.r.relations:
+            lines.append("\n=== Relations (typed edges) ===")
+            for r in self.r.relations:
+                lines.append(f"  {r.glyph}  {r.code:<6} {r.connective}")
+        if self.r.operators:
+            lines.append("\n=== Operators (meaning) ===")
+            for op in self.r.operators:
+                lines.append(f"  {op.glyph}  {op.code:<6} {op.template}")
+        if self.r.referents:
+            lines.append("\n=== Agents (node namespace) ===")
+            for ref in self.r.referents:
+                lines.append(f"  {ref.glyph}  {ref.code:<6} {ref.name}")
+        if self.r.surfaces:
+            active = ", ".join(s.id for s in self.r.surfaces if s.status == "active")
+            reserved = ", ".join(s.id for s in self.r.surfaces if s.status != "active")
+            lines.append(f"\n=== Surfaces ===\n  active: {active}\n  reserved: {reserved}")
         return "\n".join(lines)

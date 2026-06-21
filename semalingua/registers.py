@@ -1,15 +1,22 @@
-"""Register loading.
+"""Lexicon loading — every namespace of the SemaLingua language.
 
-The register data is the source of truth and lives in the SemaLingua repo,
-not here. We resolve it via (in priority order):
+The language data is the source of truth and lives in the SemaLingua repo, not
+here. We resolve it via (in priority order):
 
   1. explicit path argument
-  2. SEMALINGUA_REGISTERS environment variable
+  2. SEMALINGUA_REGISTERS environment variable (points at the registers/ dir)
   3. a sibling clone: ../SemaLingua/registers
   4. a vendored fallback inside this package (registers/), if present
 
-This mirrors NCL_SkaiNetLink's profiles + config-path pattern rather than a
-git submodule (which the house style avoids).
+Loaded namespaces:
+  - registers/*.json  -> Atom        (sema/anima/luma; nodes)
+  - agents.json       -> Referent     (the agent node namespace)
+  - relations.json    -> Relation     (typed edges)
+  - modifiers.json    -> Operator     (meaning operators: negate/past/future)
+  - surfaces.json     -> Surface      (rendering modalities; metadata)
+
+This mirrors NCL_SkaiNetLink's profiles + config-path pattern rather than a git
+submodule (which the house style avoids).
 """
 
 from __future__ import annotations
@@ -19,11 +26,10 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Register code sigils — must match SemaLingua/SCHEMA.md.
+# Sigils — must match SemaLingua/SCHEMA.md.
 SIGILS = {"sema": ":", "anima": "~", "luma": "^"}
-
-
 MODIFIER_SIGIL = "/"
+RELATION_SIGIL = "="
 
 
 @dataclass
@@ -37,7 +43,7 @@ class Atom:
 
 
 @dataclass
-class Modifier:
+class Operator:
     id: str
     glyph: str
     code: str
@@ -46,17 +52,48 @@ class Modifier:
 
 
 @dataclass
-class RegisterSet:
-    """All atoms + modifiers across all loaded registers, with lookup maps.
+class Relation:
+    id: str
+    glyph: str
+    code: str
+    family: str
+    connective: str  # how it reads when decoded ("becomes", "is in", ...)
+    semantics: str
+    aliases: list[str] = field(default_factory=list)
 
-    phrases / by_glyph / by_code resolve to an Atom OR a Modifier; callers use
-    isinstance to tell them apart (modifiers compose, atoms are terminal)."""
+
+@dataclass
+class Referent:
+    """A node from a non-register namespace (e.g. an agent)."""
+    id: str
+    glyph: str
+    code: str
+    name: str
+    namespace: str
+
+
+@dataclass
+class Surface:
+    id: str
+    modality: str
+    level: str
+    status: str
+
+
+@dataclass
+class RegisterSet:
+    """The full loaded lexicon, with lookup maps.
+
+    by_glyph / by_code / phrases resolve to an Atom | Operator | Relation |
+    Referent; callers use isinstance to tell them apart."""
 
     atoms: list[Atom]
-    modifiers: list[Modifier]
-    by_glyph: dict[str, object]   # glyph -> Atom | Modifier
-    by_code: dict[str, object]    # code  -> Atom | Modifier
-    # phrase (tuple of lowercase words) -> Atom | Modifier, for greedy encode
+    operators: list[Operator]
+    relations: list[Relation]
+    referents: list[Referent]
+    surfaces: list[Surface]
+    by_glyph: dict[str, object]
+    by_code: dict[str, object]
     phrases: dict[tuple[str, ...], object]
     max_phrase: int
     registers: list[str]
@@ -72,9 +109,7 @@ def _candidate_paths(explicit: str | None) -> list[Path]:
         cands.append(Path(explicit))
     if os.environ.get("SEMALINGUA_REGISTERS"):
         cands.append(Path(os.environ["SEMALINGUA_REGISTERS"]))
-    # sibling clone: NCL_SemaLingua/ and SemaLingua/ share a parent
     cands.append(here.parent.parent / "SemaLingua" / "registers")
-    # vendored fallback
     cands.append(here.parent / "registers")
     return cands
 
@@ -90,8 +125,15 @@ def resolve_registers_dir(explicit: str | None = None) -> Path:
     )
 
 
+def _load_json(path: Path) -> dict | None:
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
 def load_registers(path: str | None = None) -> RegisterSet:
     reg_dir = resolve_registers_dir(path)
+    root = reg_dir.parent  # SemaLingua repo root: holds the other namespace files
+
+    # --- registers (atoms) -------------------------------------------------
     atoms: list[Atom] = []
     registers: list[str] = []
     for f in sorted(reg_dir.glob("*.json")):
@@ -105,55 +147,73 @@ def load_registers(path: str | None = None) -> RegisterSet:
                     f"{f.name}: atom '{a['id']}' code '{a['code']}' "
                     f"missing register sigil '{sigil}'"
                 )
-            atoms.append(
-                Atom(
-                    id=a["id"],
-                    register=reg,
-                    glyph=a["glyph"],
-                    code=a["code"],
-                    meaning=a["meaning"],
-                    aliases=a.get("aliases", []),
-                )
-            )
+            atoms.append(Atom(a["id"], reg, a["glyph"], a["code"], a["meaning"], a.get("aliases", [])))
 
-    # Modifiers live at the SemaLingua repo root (sibling of registers/).
-    modifiers: list[Modifier] = []
-    mod_file = reg_dir.parent / "modifiers.json"
-    if mod_file.is_file():
-        mdata = json.loads(mod_file.read_text())
+    # --- operators (modifiers.json) ---------------------------------------
+    operators: list[Operator] = []
+    mdata = _load_json(root / "modifiers.json")
+    if mdata:
         for m in mdata.get("modifiers", []):
             if not m["code"].startswith(MODIFIER_SIGIL):
-                raise ValueError(
-                    f"modifiers.json: '{m['id']}' code '{m['code']}' "
-                    f"missing modifier sigil '{MODIFIER_SIGIL}'"
-                )
-            modifiers.append(
-                Modifier(
-                    id=m["id"],
-                    glyph=m["glyph"],
-                    code=m["code"],
-                    template=m["template"],
-                    aliases=m.get("aliases", []),
-                )
-            )
+                raise ValueError(f"modifiers.json: '{m['id']}' code missing '{MODIFIER_SIGIL}'")
+            operators.append(Operator(m["id"], m["glyph"], m["code"], m["template"], m.get("aliases", [])))
 
-    by_glyph: dict[str, object] = {a.glyph: a for a in atoms}
-    by_code: dict[str, object] = {a.code: a for a in atoms}
+    # --- relations (relations.json) ---------------------------------------
+    relations: list[Relation] = []
+    rdata = _load_json(root / "relations.json")
+    if rdata:
+        for r in rdata.get("relations", []):
+            if not r["code"].startswith(RELATION_SIGIL):
+                raise ValueError(f"relations.json: '{r['id']}' code missing '{RELATION_SIGIL}'")
+            relations.append(Relation(
+                r["id"], r["glyph"], r["code"], r.get("family", ""),
+                r.get("connective", r["id"]), r.get("semantics", ""), r.get("aliases", []),
+            ))
+
+    # --- referents (agents.json + any *.namespace) ------------------------
+    referents: list[Referent] = []
+    adata = _load_json(root / "agents.json")
+    if adata:
+        ns = adata.get("namespace", "agent")
+        for ref in adata.get("referents", []):
+            referents.append(Referent(ref["id"], ref["glyph"], ref["code"], ref.get("name", ref["id"]), ns))
+
+    # --- surfaces (surfaces.json; metadata) -------------------------------
+    surfaces: list[Surface] = []
+    sdata = _load_json(root / "surfaces.json")
+    if sdata:
+        for s in sdata.get("surfaces", []):
+            surfaces.append(Surface(s["id"], s.get("modality", ""), s.get("level", ""), s.get("status", "")))
+
+    # --- lookup maps ------------------------------------------------------
+    by_glyph: dict[str, object] = {}
+    by_code: dict[str, object] = {}
     phrases: dict[tuple[str, ...], object] = {}
+
+    def register_item(item, glyph, code, aliases):
+        by_glyph[glyph] = item
+        by_code[code] = item
+        for al in aliases:
+            phrases.setdefault(tuple(al.lower().split()), item)
+
     for a in atoms:
-        for al in a.aliases:
-            phrases[tuple(al.lower().split())] = a
-    # Modifiers share the same maps; aliases already chosen to avoid clashes.
-    for m in modifiers:
-        by_glyph[m.glyph] = m
-        by_code[m.code] = m
-        for al in m.aliases:
-            phrases.setdefault(tuple(al.lower().split()), m)
+        register_item(a, a.glyph, a.code, a.aliases)
+    for op in operators:
+        register_item(op, op.glyph, op.code, op.aliases)
+    for r in relations:
+        register_item(r, r.glyph, r.code, r.aliases)
+    for ref in referents:
+        # an agent's name is its trigger phrase
+        register_item(ref, ref.glyph, ref.code, [ref.name])
+
     max_phrase = max((len(p) for p in phrases), default=1)
 
     return RegisterSet(
         atoms=atoms,
-        modifiers=modifiers,
+        operators=operators,
+        relations=relations,
+        referents=referents,
+        surfaces=surfaces,
         by_glyph=by_glyph,
         by_code=by_code,
         phrases=phrases,

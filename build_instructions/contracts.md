@@ -101,6 +101,15 @@ The SemaLingua language is defined as data in the **SemaLingua repo** (`register
 - `decode <atoms>` — atoms → recovered **meaning** (a gloss). Meaning survives; exact syntax does not.
 - `legend` — print the loaded register vocabulary.
 
+**Typed-graph grammar (implemented).** `decode` is a full recursive-descent parser over the triple grammar:
+- **nodes** — atoms (sema/anima/luma), agent referents, or unknown words (passthrough)
+- **operators** — `¬ ◂ ▸` prefix the following node (stack; closest binds first)
+- **weight** — repetition of an atom glyph (`◉◉` → intense, `◉◉◉` → saturated)
+- **relations** — binary edges rendered by `connective` (`⛔ → ✅` → "blocked becomes restored")
+- **nesting** — `( … )` groups a sub-expression as a node (`⚡ ⊳ (⛔→✅) ⊳ 🌊`)
+
+`encode` also recognizes relation aliases ("becomes"→`→`) and intensifier words ("very"→weight). Tests: `tests/test_codec.py` (13 cases; run `python3 tests/test_codec.py`).
+
 Guarantees: deterministic (same input + registers → same output), human-readable, **not obfuscation**.
 
 ## 6. Codec Integration Surfaces

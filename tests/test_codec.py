@@ -1,0 +1,117 @@
+"""Codec tests — runnable as `python3 tests/test_codec.py` or via pytest.
+
+Requires the SemaLingua registers reachable (sibling clone / env / --registers).
+"""
+
+import sys
+import pathlib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+from semalingua.codec import Codec
+from semalingua.registers import load_registers
+
+C = Codec()
+
+
+# --- lexicon integrity ---------------------------------------------------
+def test_namespaces_load():
+    r = C.r
+    assert len(r.of("sema")) >= 20
+    assert len(r.of("anima")) >= 21
+    assert len(r.of("luma")) >= 19
+    assert len(r.relations) == 7
+    assert len(r.operators) == 3
+    assert len(r.referents) == 7  # agents
+
+
+def test_no_glyph_or_code_collisions():
+    r = C.r
+    items = r.atoms + r.operators + r.relations + r.referents
+    glyphs = [x.glyph for x in items]
+    codes = [x.code for x in items]
+    assert len(glyphs) == len(set(glyphs)), "glyph collision"
+    assert len(codes) == len(set(codes)), "code collision"
+
+
+# --- encode --------------------------------------------------------------
+def test_encode_flat():
+    assert C.encode("status report: all clear") == "📊 ✅"
+    assert C.encode("status report all clear", form="code") == ":sts :ok"
+
+
+def test_encode_unknown_passthrough():
+    assert C.encode("decision: deploy the kraken module") == "🎯 deploy kraken module"
+
+
+def test_encode_relation():
+    # 'becomes' is a relation alias -> the becomes edge
+    assert C.encode("blocked becomes restored") == "⛔ → ✅"
+
+
+def test_encode_weight_from_intensifier():
+    # 'very' -> weight 2 on the next atom (glyph form, doubled)
+    assert C.encode("very blocked") == "⛔⛔"
+
+
+# --- decode: operators ---------------------------------------------------
+def test_decode_operators_stack():
+    assert C.decode("◂ ¬ ✅").startswith("not ")
+    assert "(past)" in C.decode("◂ ¬ ✅")
+
+
+# --- decode: weight ------------------------------------------------------
+def test_decode_weight():
+    assert C.decode("◉◉").startswith("intense ")
+    assert C.decode("≋≋≋").startswith("saturated ")
+
+
+# --- decode: relations ---------------------------------------------------
+def test_decode_becomes():
+    out = C.decode("⛔ → ✅")
+    assert "becomes" in out and "blocked" in out and "restored" in out
+
+
+def test_decode_ascription():
+    out = C.decode("● ∈ ▲")  # self is-in rising
+    assert "is in" in out and "self" in out and "rising" in out
+
+
+def test_decode_simultaneity():
+    out = C.decode("🤝 ⊗ 💢")  # trust with tension
+    assert "with" in out and "trust" in out and "tension" in out
+
+
+# --- decode: nesting + agents -------------------------------------------
+def test_decode_nesting_and_agents():
+    out = C.decode("⚡ ⊳ ( ⛔ → ✅ ) ⊳ 🌊")
+    assert "VÆN" in out and "Kyma" in out
+    assert "sends to" in out
+    assert "(" in out and ")" in out
+    assert "becomes" in out
+
+
+def test_decode_flat_juxtaposition():
+    out = C.decode("🤝 ○ 🌊")  # no relations -> ' · ' separated
+    assert " · " in out
+
+
+# --- runner --------------------------------------------------------------
+def _run():
+    fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    passed = 0
+    for fn in fns:
+        try:
+            fn()
+            print(f"  PASS  {fn.__name__}")
+            passed += 1
+        except AssertionError as e:
+            print(f"  FAIL  {fn.__name__}: {e}")
+        except Exception as e:  # noqa
+            print(f"  ERROR {fn.__name__}: {type(e).__name__}: {e}")
+    print(f"\n{passed}/{len(fns)} passed")
+    return passed == len(fns)
+
+
+if __name__ == "__main__":
+    raise SystemExit(0 if _run() else 1)
