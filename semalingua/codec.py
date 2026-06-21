@@ -79,9 +79,9 @@ class Codec:
     # -- legend -----------------------------------------------------------
     def legend(self) -> str:
         names = {
-            "sema": "SemaGlyph — lived concepts",
-            "anima": "AnimaGlyph — emotion / relation",
-            "luma": "LumaGlyph — abstract / philosophical",
+            "sema": "SemaGlyph — concepts (denotative)",
+            "anima": "AnimaGlyph — emotion / relation (denotative)",
+            "luma": "LumaGlyph — state / being (enactive)",
         }
         lines: list[str] = []
         for reg in ("sema", "anima", "luma"):
