@@ -170,12 +170,21 @@ def load_registers(path: str | None = None) -> RegisterSet:
                 r.get("connective", r["id"]), r.get("semantics", ""), r.get("aliases", []),
             ))
 
-    # --- referents (agents.json + any *.namespace) ------------------------
+    # --- referents: ANY root-level file with kind == "namespace" ----------
+    # A new node namespace (agents, cast, systems, ...) is just a new file.
     referents: list[Referent] = []
-    adata = _load_json(root / "agents.json")
-    if adata:
-        ns = adata.get("namespace", "agent")
-        for ref in adata.get("referents", []):
+    for f in sorted(root.glob("*.json")):
+        data = _load_json(f)
+        if not data or data.get("kind") != "namespace":
+            continue
+        ns = data.get("namespace", f.stem)
+        sigil = data.get("sigil")
+        for ref in data.get("referents", []):
+            if sigil and not ref["code"].startswith(sigil):
+                raise ValueError(
+                    f"{f.name}: referent '{ref['id']}' code '{ref['code']}' "
+                    f"missing namespace sigil '{sigil}'"
+                )
             referents.append(Referent(ref["id"], ref["glyph"], ref["code"], ref.get("name", ref["id"]), ns))
 
     # --- surfaces (surfaces.json; metadata) -------------------------------

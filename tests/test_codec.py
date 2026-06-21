@@ -22,7 +22,13 @@ def test_namespaces_load():
     assert len(r.of("luma")) >= 19
     assert len(r.relations) == 7
     assert len(r.operators) == 3
-    assert len(r.referents) == 7  # agents
+    assert len([x for x in r.referents if x.namespace == "agent"]) == 7
+    assert len([x for x in r.referents if x.namespace == "cast"]) == 10
+
+
+def test_cast_namespace_and_hero_line():
+    out = C.decode("🌌 ⊳ ◉ ⊳ ☕")  # Celestia transmits witness to Cappuccino
+    assert "Celestia" in out and "Cappuccino" in out and "sends to" in out
 
 
 def test_no_glyph_or_code_collisions():
