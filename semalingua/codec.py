@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from semalingua.registers import RegisterSet, load_registers
+from semalingua.registers import Atom, Modifier, RegisterSet, load_registers
 
 # Filler dropped during encoding — meaning survives without these.
 STOPWORDS = {
@@ -28,7 +28,10 @@ class Codec:
 
     # -- encode -----------------------------------------------------------
     def encode(self, text: str, form: str = "glyph") -> str:
-        """text -> compact atom string. form = 'glyph' or 'code'."""
+        """text -> compact atom/modifier string. form = 'glyph' or 'code'.
+
+        Atoms and modifiers share the greedy matcher; a modifier emits its glyph/
+        code in place, binding to whatever it precedes."""
         if form not in ("glyph", "code"):
             raise ValueError("form must be 'glyph' or 'code'")
         words = re.findall(r"[\w']+", text.lower())
@@ -38,9 +41,9 @@ class Codec:
             matched = False
             # Greedy: longest phrase that matches at position i wins.
             for n in range(min(self.r.max_phrase, len(words) - i), 0, -1):
-                atom = self.r.phrases.get(tuple(words[i:i + n]))
-                if atom:
-                    out.append(atom.glyph if form == "glyph" else atom.code)
+                hit = self.r.phrases.get(tuple(words[i:i + n]))
+                if hit:
+                    out.append(hit.glyph if form == "glyph" else hit.code)
                     i += n
                     matched = True
                     break
@@ -53,11 +56,24 @@ class Codec:
 
     # -- decode -----------------------------------------------------------
     def decode(self, encoded: str) -> str:
-        """atom string -> recovered MEANING (gloss, not original syntax)."""
+        """atom/modifier string -> recovered MEANING (gloss, not syntax).
+
+        Pending modifiers compose onto the next atom/word via their templates;
+        they stack (innermost = closest to the atom)."""
         parts: list[str] = []
+        pending: list[Modifier] = []
         for tok in encoded.split():
-            atom = self.r.by_glyph.get(tok) or self.r.by_code.get(tok)
-            parts.append(atom.meaning if atom else tok)
+            hit = self.r.by_glyph.get(tok) or self.r.by_code.get(tok)
+            if isinstance(hit, Modifier):
+                pending.append(hit)
+                continue
+            base = hit.meaning if isinstance(hit, Atom) else tok
+            for m in reversed(pending):  # closest modifier binds first
+                base = m.template.format(x=base)
+            pending.clear()
+            parts.append(base)
+        if pending:  # trailing modifiers with nothing to bind — surface them raw
+            parts.extend(m.template.format(x="…") for m in pending)
         return " · ".join(parts)
 
     # -- legend -----------------------------------------------------------
@@ -75,4 +91,8 @@ class Codec:
             lines.append(f"\n=== {names.get(reg, reg)} ===")
             for a in atoms:
                 lines.append(f"  {a.glyph}  {a.code:<6} {a.meaning}")
+        if self.r.modifiers:
+            lines.append("\n=== Modifiers (compose with next atom) ===")
+            for m in self.r.modifiers:
+                lines.append(f"  {m.glyph}  {m.code:<6} {m.template}")
         return "\n".join(lines)

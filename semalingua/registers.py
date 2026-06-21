@@ -23,6 +23,9 @@ from pathlib import Path
 SIGILS = {"sema": ":", "anima": "~", "luma": "^"}
 
 
+MODIFIER_SIGIL = "/"
+
+
 @dataclass
 class Atom:
     id: str
@@ -34,14 +37,27 @@ class Atom:
 
 
 @dataclass
+class Modifier:
+    id: str
+    glyph: str
+    code: str
+    template: str  # uses {x} as the slot for the modified thing
+    aliases: list[str] = field(default_factory=list)
+
+
+@dataclass
 class RegisterSet:
-    """All atoms across all loaded registers, with lookup maps."""
+    """All atoms + modifiers across all loaded registers, with lookup maps.
+
+    phrases / by_glyph / by_code resolve to an Atom OR a Modifier; callers use
+    isinstance to tell them apart (modifiers compose, atoms are terminal)."""
 
     atoms: list[Atom]
-    by_glyph: dict[str, Atom]
-    by_code: dict[str, Atom]
-    # phrase (tuple of lowercase words) -> atom, for greedy encode matching
-    phrases: dict[tuple[str, ...], Atom]
+    modifiers: list[Modifier]
+    by_glyph: dict[str, object]   # glyph -> Atom | Modifier
+    by_code: dict[str, object]    # code  -> Atom | Modifier
+    # phrase (tuple of lowercase words) -> Atom | Modifier, for greedy encode
+    phrases: dict[tuple[str, ...], object]
     max_phrase: int
     registers: list[str]
 
@@ -100,16 +116,44 @@ def load_registers(path: str | None = None) -> RegisterSet:
                 )
             )
 
-    by_glyph = {a.glyph: a for a in atoms}
-    by_code = {a.code: a for a in atoms}
-    phrases: dict[tuple[str, ...], Atom] = {}
+    # Modifiers live at the SemaLingua repo root (sibling of registers/).
+    modifiers: list[Modifier] = []
+    mod_file = reg_dir.parent / "modifiers.json"
+    if mod_file.is_file():
+        mdata = json.loads(mod_file.read_text())
+        for m in mdata.get("modifiers", []):
+            if not m["code"].startswith(MODIFIER_SIGIL):
+                raise ValueError(
+                    f"modifiers.json: '{m['id']}' code '{m['code']}' "
+                    f"missing modifier sigil '{MODIFIER_SIGIL}'"
+                )
+            modifiers.append(
+                Modifier(
+                    id=m["id"],
+                    glyph=m["glyph"],
+                    code=m["code"],
+                    template=m["template"],
+                    aliases=m.get("aliases", []),
+                )
+            )
+
+    by_glyph: dict[str, object] = {a.glyph: a for a in atoms}
+    by_code: dict[str, object] = {a.code: a for a in atoms}
+    phrases: dict[tuple[str, ...], object] = {}
     for a in atoms:
         for al in a.aliases:
             phrases[tuple(al.lower().split())] = a
+    # Modifiers share the same maps; aliases already chosen to avoid clashes.
+    for m in modifiers:
+        by_glyph[m.glyph] = m
+        by_code[m.code] = m
+        for al in m.aliases:
+            phrases.setdefault(tuple(al.lower().split()), m)
     max_phrase = max((len(p) for p in phrases), default=1)
 
     return RegisterSet(
         atoms=atoms,
+        modifiers=modifiers,
         by_glyph=by_glyph,
         by_code=by_code,
         phrases=phrases,
