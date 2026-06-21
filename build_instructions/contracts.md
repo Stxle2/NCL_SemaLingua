@@ -82,3 +82,31 @@ score = rpw * df^cycles - fpw * 0.1
 - **LumaTeam**: loads HISTORY_MAP as layer 5 of continuity stack (SOUL → PRINCIPLES → CORE → GOALS/WISHES → HISTORY MAP → HISTORY NEW → ACTIVE CONTEXT)
 - **CORTEX-Nano**: reads crystals for local recall
 - **NCL_SkaiNetLink**: transports crystals between agents
+
+## 4. Register Contract
+
+The SemaLingua language is defined as data in the **SemaLingua repo** (`registers/*.json` + `SCHEMA.md`), the source of truth. This repo's codec reads it; it does not redefine it.
+
+- One language, three **registers** by content kind: `sema` (lived/concrete), `anima` (emotion/relation), `luma` (abstract/philosophical).
+- Register names are register names only — never brands, never repos.
+- Each atom: `id, glyph, code, meaning, aliases`. The `code` surface is prefixed by a register sigil — `sema=:`, `anima=~`, `luma=^` — so ASCII output self-identifies its register without the dictionary.
+- A new register = a new file. The codec is register-agnostic; adding a register is a data change, not a code change.
+- Register data is resolved by the codec via path config (`--registers` / `SEMALINGUA_REGISTERS` / sibling `../SemaLingua/registers`), mirroring SkaiNetLink's profiles pattern — **not** a git submodule.
+
+## 5. Codec Contract
+
+`python3 -m semalingua` exposes the engine:
+
+- `encode <text> [--form glyph|code]` — meaning → atoms. Drops filler; keeps unknown content words verbatim (meaning is never lost).
+- `decode <atoms>` — atoms → recovered **meaning** (a gloss). Meaning survives; exact syntax does not.
+- `legend` — print the loaded register vocabulary.
+
+Guarantees: deterministic (same input + registers → same output), human-readable, **not obfuscation**.
+
+## 6. Codec Integration Surfaces
+
+Precise vocabulary (matches NCL_SkaiNet conventions — do not conflate):
+
+- **format** → `semalingua/formats/sl.py` backs SkaiNetLink's `read&format=sl`. In-process import; no network hop.
+- **connector** → `semalingua/connectors/cortex.py` is the CORTEX-Nano *sibling* boundary (`cortex.write/search/recall/health`). Narrow surface; does not absorb CORTEX code.
+- **bridge** → reserved term for HTTP delivery servers (chrome/playwright/mbp in NCL_SkaiNet-Bridges). A `bridge-semalingua` is an *optional future* thin HTTP wrapper over this library — see `build_expansion/bridge-semalingua.md`.

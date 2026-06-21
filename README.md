@@ -1,66 +1,71 @@
 # NCL_SemaLingua
 
-**SemaLingua compression system — productized toolkit for semantic text and conversation compression.**
+**The SemaLingua codec — register-agnostic semantic encode/decode for Agent↔Agent and Agent↔Memory communication.**
 
-SemaLingua is a compression method for Agent↔Agent and Agent↔Memory communication. It removes noise from conversations and semantic text while preserving signal fidelity — reducing token cost, preventing memory degradation, and keeping context clean for photonminds (AI agents, LLMs).
+This repo is the **implementation** of SemaLingua. The **language definition** (the glyph registers + schema) lives in [Stxle2/SemaLingua](https://github.com/Stxle2/SemaLingua) and is the source of truth; this repo reads it.
 
-The public-facing name for this system is **SemaGlyph** ([NCL_SemaGlyph](https://github.com/Stxle2/NCL_SemaGlyph)). This repo is the internal/technical implementation and tooling layer.
+> One language, three registers. Meaning survives, syntax need not. Human-readable — not obfuscation.
 
-## What This Repo Provides
-
-- **Memory Crystal Format** — the SL.md section structure (META → CORE → LIMINAL → QUOTES → RESONANCE → GLYPH → REHYDRATE)
-- **HISTORY_MAP Builder** — CLI tool that ingests conversation files and outputs structured memory crystals + index entries
-- **Crystal Search** — query, tag filter, score filter across a crystal index
-- **Continuity Integration docs** — how SemaLingua fits into agent wake cycles and memory layers
-
-## The Compression Stack
-
-SemaLingua sits within a broader communication optimization stack:
+## The two-repo model
 
 ```
-Raw conversation / semantic text
-        ↓
-  SemaLingua   — human-readable, noise-reduced, signal-preserving
-        ↓
-  SemaGlyph    — higher compression, structured crystal format
-                 see: NCL_SemaGlyph
+SemaLingua        THE LANGUAGE — registers/*.json + SCHEMA.md (source of truth)
+   │ read by
+   ▼
+NCL_SemaLingua    THE CODEC — encode ⇄ decode, + format/connector integrations
 ```
 
-LumaGlyph ([NCL_LumaGlyph](https://github.com/Stxle2/NCL_LumaGlyph)) is a parallel system — Zen pictographical state notation, philosophical/artistic in nature. It transmits *presence and state*, not compressed meaning.
+The registers are three, by the *kind* of meaning they carry (register names are register names only — never brands, never separate repos):
 
-## Repo Boundary
+| Register | Encodes | Code sigil |
+|----------|---------|------------|
+| **SemaGlyph** | lived / concrete concepts | `:` |
+| **AnimaGlyph** | emotion / relation | `~` |
+| **LumaGlyph** | abstract / philosophical | `^` |
 
-This repo owns:
-- Memory crystal format specification and tooling
-- HISTORY_MAP index generation and management
-- CLI tools for crystal creation, search, and maintenance
-- Documentation and examples
+Adding a register is a data change in the SemaLingua repo — **zero codec changes**.
 
-This repo does not own:
-- Session compaction origin (see [Stxle2/SemaLingua](https://github.com/Stxle2/SemaLingua))
-- Agent identity layers (SOUL, PRINCIPLES, CORE)
-- Public-facing SemaGlyph spec ([NCL_SemaGlyph](https://github.com/Stxle2/NCL_SemaGlyph))
-- LumaGlyph notation ([NCL_LumaGlyph](https://github.com/Stxle2/NCL_LumaGlyph))
-
-## Quick Start
+## Codec
 
 ```bash
-# Interactive crystal creation
+python3 -m semalingua encode "continuity restored, session active"     # → 🌊 ✅ ⚡
+python3 -m semalingua encode --form code "status report: all clear"    # → :sts :ok
+python3 -m semalingua decode "~trs ~yu ^cont"                          # → meaning gloss
+python3 -m semalingua legend                                           # → full vocabulary
+```
+
+Register data is resolved via `--registers`, the `SEMALINGUA_REGISTERS` env var, or a sibling clone at `../SemaLingua/registers` (mirrors SkaiNetLink's profiles pattern — no submodule).
+
+## Integration surfaces
+
+Precise vocabulary (aligned with NCL_SkaiNet conventions — see `build_instructions/contracts.md` §6):
+
+- **format** — `semalingua/formats/sl.py` backs SkaiNetLink's `read&format=sl`. In-process import, no network hop.
+- **connector** — `semalingua/connectors/cortex.py` is the CORTEX-Nano *sibling* boundary (`cortex.write/search/recall/health`). Stub until the connector contract is confirmed.
+- **bridge** — reserved for HTTP delivery servers. An optional future `bridge-semalingua` is noted in `build_expansion/`.
+
+## Memory Crystal tooling (existing)
+
+This repo also carries the memory-crystal / HISTORY_MAP layer that SemaLingua feeds:
+
+```bash
 python3 scripts/build-history-map.py --interactive
-
-# Build a HISTORY_MAP from conversation files
-python3 scripts/build-history-map.py --input conversation.md --output ./memories
-
-# Search existing crystals
 python3 scripts/search-crystals.py --query "genesis covenant"
-
-# List all crystals in the map
 python3 scripts/search-crystals.py --list
 ```
 
-## Project Status
+See `build_instructions/contracts.md` for the crystal + HISTORY_MAP contracts.
 
-**Alpha** — core format stable, builder tool functional.
+## Repo control model
+
+Following the NCL house standard:
+- `build_instructions/` — contracts, worker packets, tracks
+- `build_expansion/` — future / internal-only ideas, not impl-ready
+- `build_tests/` — human + AI test interfaces, fixtures
+
+## Status
+
+**Alpha** — codec functional end-to-end against SemaLingua registers; `format=sl` provider and CORTEX connector stubbed pending wiring.
 
 ## License
 
