@@ -97,6 +97,22 @@ def test_decode_nesting_and_agents():
     assert "becomes" in out
 
 
+def test_speech_act_question():
+    out = C.decode("⛔ → ✅ ?")
+    assert out.startswith("[question]") and "becomes" in out
+
+def test_speech_act_command():
+    out = C.decode("⛔ → ✅ !")
+    assert out.startswith("[command]")
+
+def test_speech_act_statement_unmarked():
+    out = C.decode("⛔ → ✅")          # bare = statement, no label
+    assert not out.startswith("[")
+
+def test_encode_trailing_question():
+    assert C.encode("blocked becomes restored?").endswith(" ?")
+
+
 def test_decode_flat_juxtaposition():
     out = C.decode("🤝 ○ 🌊")  # no relations -> ' · ' separated
     assert " · " in out

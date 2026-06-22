@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 
 from semalingua.registers import (
-    Atom, Operator, Referent, Relation, RegisterSet, load_registers,
+    Atom, Operator, Referent, Relation, RegisterSet, SpeechAct, load_registers,
 )
 
 # Filler dropped during encoding — meaning survives without these.
@@ -43,6 +43,9 @@ class Codec:
         """text -> compact SemaLingua surface. form = 'glyph' or 'code'."""
         if form not in ("glyph", "code"):
             raise ValueError("form must be 'glyph' or 'code'")
+        # TYPE axis: a trailing ? or ! in the source becomes the terminal speech-act marker
+        stripped = text.rstrip()
+        act = "?" if stripped.endswith("?") else ("!" if stripped.endswith("!") else None)
         words = re.findall(r"[\w']+", text.lower())
         out: list[str] = []
         i = 0
@@ -73,6 +76,8 @@ class Codec:
                 out.append(words[i])
             pending_weight = 1
             i += 1
+        if act:
+            out.append(act)            # terminal speech-act marker
         return " ".join(out)
 
     # ====================================================================
@@ -80,12 +85,23 @@ class Codec:
     # ====================================================================
     def decode(self, encoded: str) -> str:
         toks = self._tokenize(encoded)
+        # TYPE axis: a trailing speech-act marker sets the expression's force
+        force: SpeechAct | None = None
+        if toks:
+            sa = self.r.speech_act_by_token.get(toks[-1])
+            if sa:
+                force = sa
+                toks = toks[:-1]
         items, _ = self._parse_seq(toks, 0)
-        return self._render(items)
+        body = self._render(items)
+        if force and force.id != "statement":   # statement is the unmarked default
+            return f"[{force.gloss}] {body}"
+        return body
 
     @staticmethod
     def _tokenize(s: str) -> list[str]:
-        s = s.replace("(", " ( ").replace(")", " ) ")
+        s = (s.replace("(", " ( ").replace(")", " ) ")
+              .replace("?", " ? ").replace("!", " ! "))
         return s.split()
 
     def _lookup(self, tok: str):
@@ -197,6 +213,10 @@ class Codec:
             lines.append("\n=== Operators (meaning) ===")
             for op in self.r.operators:
                 lines.append(f"  {op.glyph}  {op.code:<6} {op.template}")
+        if self.r.speech_acts:
+            lines.append("\n=== Speech acts (TYPE — terminal) ===")
+            for a in self.r.speech_acts:
+                lines.append(f"  {a.glyph}  {a.code:<6} {a.gloss}")
         if self.r.referents:
             lines.append("\n=== Agents (node namespace) ===")
             for ref in self.r.referents:

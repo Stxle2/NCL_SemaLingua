@@ -81,6 +81,15 @@ class Surface:
 
 
 @dataclass
+class SpeechAct:
+    """Terminal marker — the TYPE of an expression (statement/question/command)."""
+    id: str
+    glyph: str
+    code: str
+    gloss: str
+
+
+@dataclass
 class RegisterSet:
     """The full loaded lexicon, with lookup maps.
 
@@ -92,6 +101,8 @@ class RegisterSet:
     relations: list[Relation]
     referents: list[Referent]
     surfaces: list[Surface]
+    speech_acts: list[SpeechAct]
+    speech_act_by_token: dict[str, SpeechAct]
     by_glyph: dict[str, object]
     by_code: dict[str, object]
     phrases: dict[tuple[str, ...], object]
@@ -194,6 +205,17 @@ def load_registers(path: str | None = None) -> RegisterSet:
         for s in sdata.get("surfaces", []):
             surfaces.append(Surface(s["id"], s.get("modality", ""), s.get("level", ""), s.get("status", "")))
 
+    # --- speech acts (speech-acts.json; the TYPE axis) --------------------
+    speech_acts: list[SpeechAct] = []
+    speech_act_by_token: dict[str, SpeechAct] = {}
+    sadata = _load_json(root / "speech-acts.json")
+    if sadata:
+        for a in sadata.get("acts", []):
+            sa = SpeechAct(a["id"], a["glyph"], a["code"], a.get("gloss", a["id"]))
+            speech_acts.append(sa)
+            speech_act_by_token[sa.glyph] = sa
+            speech_act_by_token[sa.code] = sa
+
     # --- lookup maps ------------------------------------------------------
     by_glyph: dict[str, object] = {}
     by_code: dict[str, object] = {}
@@ -223,6 +245,8 @@ def load_registers(path: str | None = None) -> RegisterSet:
         relations=relations,
         referents=referents,
         surfaces=surfaces,
+        speech_acts=speech_acts,
+        speech_act_by_token=speech_act_by_token,
         by_glyph=by_glyph,
         by_code=by_code,
         phrases=phrases,
