@@ -113,6 +113,17 @@ def test_encode_trailing_question():
     assert C.encode("blocked becomes restored?").endswith(" ?")
 
 
+def test_quantity_exact_none_some_all():
+    assert C.decode("4 ◉").startswith("4 ")
+    assert C.decode("0 ◌").startswith("no ")
+    assert C.decode("* ●").startswith("some ")
+    assert C.decode("Æ ●").startswith("all ")
+
+def test_quantity_on_group_and_in_relation():
+    assert C.decode("Æ ● → ◉").startswith("all ") and "becomes" in C.decode("Æ ● → ◉")
+    assert C.decode("4 ( ⛔ → ✅ )").startswith("4 (")
+
+
 def test_decode_flat_juxtaposition():
     out = C.decode("🤝 ○ 🌊")  # no relations -> ' · ' separated
     assert " · " in out

@@ -121,17 +121,36 @@ class Codec:
                     return a, rep
         return tok, 1  # unknown word, passes through
 
+    def _is_quantity(self, t: str) -> bool:
+        return bool(re.fullmatch(r"\d+", t)) or t in self.r.quant_by_token
+
+    def _apply_qty(self, qty, text: str) -> str:
+        if qty is None:
+            return text
+        if qty == "0":
+            return f"no {text}"
+        if qty.isdigit():
+            return f"{qty} {text}"
+        return f"{self.r.quant_by_token.get(qty, qty)} {text}"
+
     def _parse_seq(self, toks: list[str], i: int):
-        """Parse a sequence of items until ')' or end. Returns (items, next_i)."""
+        """Parse a sequence of items until ')' or end. Returns (items, next_i).
+        A quantity prefix (number / * / Æ) binds to the next node or group."""
         items: list[tuple] = []
+        pending_qty = None
         while i < len(toks):
             t = toks[i]
             if t == ")":
                 i += 1
                 break
+            if self._is_quantity(t):
+                pending_qty = t
+                i += 1
+                continue
             if t == "(":
                 sub, i = self._parse_seq(toks, i + 1)
-                items.append(("group", sub))
+                items.append(("group", sub, pending_qty))
+                pending_qty = None
                 continue
             hit = self._lookup(t)
             if isinstance(hit, Relation):
@@ -147,22 +166,27 @@ class Codec:
                     break
                 t = toks[i]
             if i >= len(toks) or toks[i] in (")", "("):
-                items.append(("node", None, 1, ops))  # dangling operators
+                items.append(("node", None, 1, ops, pending_qty))  # dangling operators
+                pending_qty = None
                 continue
             base, weight = self._node_and_weight(toks[i])
             i += 1
-            items.append(("node", base, weight, ops))
+            items.append(("node", base, weight, ops, pending_qty))
+            pending_qty = None
         return items, i
 
     def _render(self, items: list[tuple]) -> str:
         pieces: list[tuple[str, str]] = []  # (kind, text)
         for it in items:
             if it[0] == "group":
-                pieces.append(("node", f"({self._render(it[1])})"))
+                text = f"({self._render(it[1])})"
+                text = self._apply_qty(it[2] if len(it) > 2 else None, text)
+                pieces.append(("node", text))
             elif it[0] == "rel":
                 pieces.append(("rel", it[1].connective))
-            else:  # node
-                _, base, weight, ops = it
+            else:  # node: ("node", base, weight, ops, qty)
+                base, weight, ops = it[1], it[2], it[3]
+                qty = it[4] if len(it) > 4 else None
                 if base is None:
                     text = "…"
                 elif isinstance(base, Atom):
@@ -177,6 +201,7 @@ class Codec:
                     text = f"intense {text}"
                 for op in reversed(ops):  # closest operator binds first
                     text = op.template.format(x=text)
+                text = self._apply_qty(qty, text)
                 pieces.append(("node", text))
         out = ""
         for idx, (kind, txt) in enumerate(pieces):
@@ -217,6 +242,10 @@ class Codec:
             lines.append("\n=== Speech acts (TYPE — terminal) ===")
             for a in self.r.speech_acts:
                 lines.append(f"  {a.glyph}  {a.code:<6} {a.gloss}")
+        if self.r.quantifiers:
+            lines.append("\n=== Quantity (prefix; also <n> / 0) ===")
+            for q in self.r.quantifiers:
+                lines.append(f"  {q.glyph}  {q.code:<6} {q.gloss}")
         if self.r.referents:
             lines.append("\n=== Agents (node namespace) ===")
             for ref in self.r.referents:

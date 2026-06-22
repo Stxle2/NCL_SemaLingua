@@ -90,6 +90,15 @@ class SpeechAct:
 
 
 @dataclass
+class Quantifier:
+    """Quantity prefix on a node/group (some/all; numbers are dynamic)."""
+    id: str
+    glyph: str
+    code: str
+    gloss: str
+
+
+@dataclass
 class RegisterSet:
     """The full loaded lexicon, with lookup maps.
 
@@ -103,6 +112,8 @@ class RegisterSet:
     surfaces: list[Surface]
     speech_acts: list[SpeechAct]
     speech_act_by_token: dict[str, SpeechAct]
+    quantifiers: list[Quantifier]
+    quant_by_token: dict[str, str]
     by_glyph: dict[str, object]
     by_code: dict[str, object]
     phrases: dict[tuple[str, ...], object]
@@ -216,6 +227,17 @@ def load_registers(path: str | None = None) -> RegisterSet:
             speech_act_by_token[sa.glyph] = sa
             speech_act_by_token[sa.code] = sa
 
+    # --- quantifiers (quantifiers.json; quantity prefix) ------------------
+    quantifiers: list[Quantifier] = []
+    quant_by_token: dict[str, str] = {}
+    qdata = _load_json(root / "quantifiers.json")
+    if qdata:
+        for q in qdata.get("quantifiers", []):
+            qf = Quantifier(q["id"], q["glyph"], q["code"], q.get("gloss", q["id"]))
+            quantifiers.append(qf)
+            quant_by_token[qf.glyph] = qf.gloss
+            quant_by_token[qf.code] = qf.gloss
+
     # --- lookup maps ------------------------------------------------------
     by_glyph: dict[str, object] = {}
     by_code: dict[str, object] = {}
@@ -247,6 +269,8 @@ def load_registers(path: str | None = None) -> RegisterSet:
         surfaces=surfaces,
         speech_acts=speech_acts,
         speech_act_by_token=speech_act_by_token,
+        quantifiers=quantifiers,
+        quant_by_token=quant_by_token,
         by_glyph=by_glyph,
         by_code=by_code,
         phrases=phrases,
