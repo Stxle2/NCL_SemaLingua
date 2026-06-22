@@ -99,6 +99,15 @@ class Quantifier:
 
 
 @dataclass
+class Stance:
+    """Enclosing wrapper — the posture/delivery of an expression."""
+    id: str
+    open: str
+    close: str
+    gloss: str
+
+
+@dataclass
 class RegisterSet:
     """The full loaded lexicon, with lookup maps.
 
@@ -114,6 +123,9 @@ class RegisterSet:
     speech_act_by_token: dict[str, SpeechAct]
     quantifiers: list[Quantifier]
     quant_by_token: dict[str, str]
+    stances: list[Stance]
+    stance_open: dict[str, Stance]
+    stance_close: dict[str, Stance]
     by_glyph: dict[str, object]
     by_code: dict[str, object]
     phrases: dict[tuple[str, ...], object]
@@ -238,6 +250,18 @@ def load_registers(path: str | None = None) -> RegisterSet:
             quant_by_token[qf.glyph] = qf.gloss
             quant_by_token[qf.code] = qf.gloss
 
+    # --- stances (stances.json; enclosing posture wrappers) ---------------
+    stances: list[Stance] = []
+    stance_open: dict[str, Stance] = {}
+    stance_close: dict[str, Stance] = {}
+    stdata = _load_json(root / "stances.json")
+    if stdata:
+        for s in stdata.get("stances", []):
+            st = Stance(s["id"], s["open"], s["close"], s.get("gloss", s["id"]))
+            stances.append(st)
+            stance_open[st.open] = st
+            stance_close[st.close] = st
+
     # --- lookup maps ------------------------------------------------------
     by_glyph: dict[str, object] = {}
     by_code: dict[str, object] = {}
@@ -271,6 +295,9 @@ def load_registers(path: str | None = None) -> RegisterSet:
         speech_act_by_token=speech_act_by_token,
         quantifiers=quantifiers,
         quant_by_token=quant_by_token,
+        stances=stances,
+        stance_open=stance_open,
+        stance_close=stance_close,
         by_glyph=by_glyph,
         by_code=by_code,
         phrases=phrases,

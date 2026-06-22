@@ -35,6 +35,14 @@ INTENSIFIERS = {
 class Codec:
     def __init__(self, registers: RegisterSet | None = None, registers_path: str | None = None):
         self.r = registers or load_registers(registers_path)
+        # tokenizer recognizes stance wrappers + nesting + speech-act marks;
+        # longest-first so '((' wins over '(' (stance vs nesting).
+        specials = sorted(
+            {st.open for st in self.r.stances} | {st.close for st in self.r.stances}
+            | {"(", ")", "?", "!"},
+            key=len, reverse=True,
+        )
+        self._token_re = re.compile("(" + "|".join(re.escape(t) for t in specials) + ")")
 
     # ====================================================================
     # encode
@@ -84,25 +92,11 @@ class Codec:
     # decode  (typed-graph parser -> meaning gloss)
     # ====================================================================
     def decode(self, encoded: str) -> str:
-        toks = self._tokenize(encoded)
-        # TYPE axis: a trailing speech-act marker sets the expression's force
-        force: SpeechAct | None = None
-        if toks:
-            sa = self.r.speech_act_by_token.get(toks[-1])
-            if sa:
-                force = sa
-                toks = toks[:-1]
-        items, _ = self._parse_seq(toks, 0)
-        body = self._render(items)
-        if force and force.id != "statement":   # statement is the unmarked default
-            return f"[{force.gloss}] {body}"
-        return body
+        items, _ = self._parse_seq(self._tokenize(encoded), 0)
+        return self._render(items)
 
-    @staticmethod
-    def _tokenize(s: str) -> list[str]:
-        s = (s.replace("(", " ( ").replace(")", " ) ")
-              .replace("?", " ? ").replace("!", " ! "))
-        return s.split()
+    def _tokenize(self, s: str) -> list[str]:
+        return self._token_re.sub(r" \1 ", s).split()
 
     def _lookup(self, tok: str):
         return self.r.by_glyph.get(tok) or self.r.by_code.get(tok)
@@ -140,7 +134,7 @@ class Codec:
         pending_qty = None
         while i < len(toks):
             t = toks[i]
-            if t == ")":
+            if t == ")" or t in self.r.stance_close:
                 i += 1
                 break
             if self._is_quantity(t):
@@ -151,6 +145,17 @@ class Codec:
                 sub, i = self._parse_seq(toks, i + 1)
                 items.append(("group", sub, pending_qty))
                 pending_qty = None
+                continue
+            if t in self.r.stance_open:                 # enclosing stance wrapper
+                st = self.r.stance_open[t]
+                sub, i = self._parse_seq(toks, i + 1)
+                items.append(("stance", st, sub))
+                pending_qty = None
+                continue
+            sa = self.r.speech_act_by_token.get(t)      # terminal speech-act mark
+            if sa:
+                items.append(("act", sa))
+                i += 1
                 continue
             hit = self._lookup(t)
             if isinstance(hit, Relation):
@@ -176,9 +181,18 @@ class Codec:
         return items, i
 
     def _render(self, items: list[tuple]) -> str:
+        # a trailing speech-act marker is THIS scope's force (Type axis)
+        force = None
+        if items and items[-1][0] == "act":
+            force = items[-1][1]
+            items = items[:-1]
         pieces: list[tuple[str, str]] = []  # (kind, text)
         for it in items:
-            if it[0] == "group":
+            if it[0] == "stance":                       # enclosing posture
+                pieces.append(("node", f"[{it[1].gloss}] {self._render(it[2])}"))
+            elif it[0] == "act":                        # stray non-terminal mark
+                continue
+            elif it[0] == "group":
                 text = f"({self._render(it[1])})"
                 text = self._apply_qty(it[2] if len(it) > 2 else None, text)
                 pieces.append(("node", text))
@@ -210,6 +224,8 @@ class Codec:
             else:
                 sep = " · " if (kind == "node" and pieces[idx - 1][0] == "node") else " "
                 out += sep + txt
+        if force and force.id != "statement":           # statement = unmarked default
+            out = f"[{force.gloss}] {out}"
         return out
 
     # ====================================================================
@@ -246,6 +262,10 @@ class Codec:
             lines.append("\n=== Quantity (prefix; also <n> / 0) ===")
             for q in self.r.quantifiers:
                 lines.append(f"  {q.glyph}  {q.code:<6} {q.gloss}")
+        if self.r.stances:
+            lines.append("\n=== Stance (enclosing wrapper) ===")
+            for st in self.r.stances:
+                lines.append(f"  {st.open} … {st.close:<3} {st.gloss}")
         if self.r.referents:
             lines.append("\n=== Agents (node namespace) ===")
             for ref in self.r.referents:

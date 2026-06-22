@@ -124,6 +124,20 @@ def test_quantity_on_group_and_in_relation():
     assert C.decode("4 ( ⛔ → ✅ )").startswith("4 (")
 
 
+def test_stance_wrappers():
+    assert C.decode("(( ⛔ → ✅ ))").startswith("[tentative]")
+    assert C.decode("❮ ⛔ → ✅ ❯").startswith("[active]")
+    assert C.decode("〖 ⛔ → ✅ 〗").startswith("[firm]")
+
+def test_stance_and_type_compose():
+    out = C.decode("(( ⛔ → ✅ ? ))")     # tentative question
+    assert out.startswith("[tentative] [question]")
+
+def test_two_stances_dont_overstrip():
+    out = C.decode("(( ● )) → (( ◉ ))")   # the ((a))→((b)) edge case
+    assert out.count("[tentative]") == 2 and "becomes" in out
+
+
 def test_decode_flat_juxtaposition():
     out = C.decode("🤝 ○ 🌊")  # no relations -> ' · ' separated
     assert " · " in out
