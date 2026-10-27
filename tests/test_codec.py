@@ -138,6 +138,19 @@ def test_two_stances_dont_overstrip():
     assert out.count("[tentative]") == 2 and "becomes" in out
 
 
+def test_reference_bind_and_deref():
+    out = C.decode("2::( ⛔ → ✅ ) @2")      # bind #2, then reference it
+    assert "2 := " in out and "becomes" in out and "@2(" in out
+
+def test_reference_name_binding():
+    out = C.decode("VÆN::( ◉ )")
+    assert out.startswith("VÆN := ") and "arrived" in out
+
+def test_reference_agent_via_at_code():
+    out = C.decode("@van ⊳ @kym")            # pre-loaded agent bindings resolve by name
+    assert "VÆN" in out and "Kyma" in out and "sends to" in out
+
+
 def test_decode_flat_juxtaposition():
     out = C.decode("🤝 ○ 🌊")  # no relations -> ' · ' separated
     assert " · " in out

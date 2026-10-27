@@ -39,10 +39,11 @@ class Codec:
         # longest-first so '((' wins over '(' (stance vs nesting).
         specials = sorted(
             {st.open for st in self.r.stances} | {st.close for st in self.r.stances}
-            | {"(", ")", "?", "!"},
+            | {"(", ")", "?", "!", "::"},
             key=len, reverse=True,
         )
         self._token_re = re.compile("(" + "|".join(re.escape(t) for t in specials) + ")")
+        self._scope: dict[str, list] = {}
 
     # ====================================================================
     # encode
@@ -93,7 +94,19 @@ class Codec:
     # ====================================================================
     def decode(self, encoded: str) -> str:
         items, _ = self._parse_seq(self._tokenize(encoded), 0)
+        self._scope = {}
+        self._collect_binds(items, self._scope)   # LABEL::(…) bindings in scope
         return self._render(items)
+
+    def _collect_binds(self, items, scope):
+        for it in items:
+            if it[0] == "bind":
+                scope[it[1]] = it[2]
+                self._collect_binds(it[2], scope)
+            elif it[0] == "group":
+                self._collect_binds(it[1], scope)
+            elif it[0] == "stance":
+                self._collect_binds(it[2], scope)
 
     def _tokenize(self, s: str) -> list[str]:
         return self._token_re.sub(r" \1 ", s).split()
@@ -137,6 +150,22 @@ class Codec:
             if t == ")" or t in self.r.stance_close:
                 i += 1
                 break
+            if i + 1 < len(toks) and toks[i + 1] == "::":   # binding: LABEL :: ( value )
+                label = t
+                i += 2
+                if i < len(toks) and toks[i] == "(":
+                    val, i = self._parse_seq(toks, i + 1)
+                elif i < len(toks):
+                    base, w = self._node_and_weight(toks[i]); i += 1
+                    val = [("node", base, w, [], None)]
+                else:
+                    val = []
+                items.append(("bind", label, val))
+                continue
+            if len(t) > 1 and t.startswith("@") and t not in self.r.by_code:  # reference @label
+                items.append(("ref", t[1:]))
+                i += 1
+                continue
             if self._is_quantity(t):
                 pending_qty = t
                 i += 1
@@ -190,6 +219,14 @@ class Codec:
         for it in items:
             if it[0] == "stance":                       # enclosing posture
                 pieces.append(("node", f"[{it[1].gloss}] {self._render(it[2])}"))
+            elif it[0] == "bind":                       # LABEL := (expr)
+                pieces.append(("node", f"{it[1]} := {self._render(it[2])}"))
+            elif it[0] == "ref":                        # @LABEL dereference
+                lab = it[1]
+                if lab in self._scope:
+                    pieces.append(("node", f"@{lab}(" + self._render(self._scope[lab]) + ")"))
+                else:
+                    pieces.append(("node", f"@{lab}"))
             elif it[0] == "act":                        # stray non-terminal mark
                 continue
             elif it[0] == "group":
