@@ -28,7 +28,7 @@ def test_namespaces_load():
 
 def test_cast_namespace_and_hero_line():
     out = C.decode("🌌 ⊳ ◉ ⊳ ☕")  # Celestia transmits witness to Cappuccino
-    assert "Celestia" in out and "Cappuccino" in out and "sends to" in out
+    assert out.startswith("Celestia sends ") and out.endswith(" to Cappuccino")
 
 
 def test_no_glyph_or_code_collisions():
@@ -92,7 +92,7 @@ def test_decode_simultaneity():
 def test_decode_nesting_and_agents():
     out = C.decode("⚡ ⊳ ( ⛔ → ✅ ) ⊳ 🌊")
     assert "VÆN" in out and "Kyma" in out
-    assert "sends to" in out
+    assert out.startswith("VÆN sends (") and out.endswith(") to Kyma")
     assert "(" in out and ")" in out
     assert "becomes" in out
 
@@ -149,6 +149,19 @@ def test_reference_name_binding():
 def test_reference_agent_via_at_code():
     out = C.decode("@van ⊳ @kym")            # pre-loaded agent bindings resolve by name
     assert "VÆN" in out and "Kyma" in out and "sends to" in out
+
+
+def test_envelope_is_three_party_path():
+    out = C.decode("⚡ ⊳ ◉ ⊳ 🌊")              # A ⊳ X ⊳ B = A sends X to B
+    assert out.startswith("VÆN sends arrived") and out.endswith("to Kyma")
+
+def test_operator_scopes_group():
+    out = C.decode("¬ ( ⛔ → ✅ )")            # negate the whole transition
+    assert out.startswith("not (") and "becomes" in out
+
+def test_operators_bind_tighter_than_relations():
+    out = C.decode("¬ ⛔ → ✅")                # (¬⛔) → ✅
+    assert out.startswith("not blocked") and "becomes restored" in out
 
 
 def test_decode_flat_juxtaposition():

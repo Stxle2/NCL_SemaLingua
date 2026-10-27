@@ -199,6 +199,11 @@ class Codec:
                 if i >= len(toks):
                     break
                 t = toks[i]
+            if ops and i < len(toks) and toks[i] == "(":     # operators on a whole group: ¬ ( a → b )
+                sub, i = self._parse_seq(toks, i + 1)
+                items.append(("group", sub, pending_qty, ops))
+                pending_qty = None
+                continue
             if i >= len(toks) or toks[i] in (")", "("):
                 items.append(("node", None, 1, ops, pending_qty))  # dangling operators
                 pending_qty = None
@@ -231,10 +236,12 @@ class Codec:
                 continue
             elif it[0] == "group":
                 text = f"({self._render(it[1])})"
+                for op in reversed(it[3] if len(it) > 3 else []):   # ¬ ( … ) — operator scopes the group
+                    text = op.template.format(x=text)
                 text = self._apply_qty(it[2] if len(it) > 2 else None, text)
                 pieces.append(("node", text))
             elif it[0] == "rel":
-                pieces.append(("rel", it[1].connective))
+                pieces.append(("rel", it[1].connective, it[1].id))
             else:  # node: ("node", base, weight, ops, qty)
                 base, weight, ops = it[1], it[2], it[3]
                 qty = it[4] if len(it) > 4 else None
@@ -254,8 +261,24 @@ class Codec:
                     text = op.template.format(x=text)
                 text = self._apply_qty(qty, text)
                 pieces.append(("node", text))
+        # A run of the same relation is a PATH, not left-nested edges. For ⊳ that is the
+        # three-party envelope: A ⊳ X ⊳ B = "A sends X to B".
+        merged: list[tuple] = []
+        k = 0
+        while k < len(pieces):
+            p = pieces
+            if (k + 4 < len(p) and p[k][0] == "node" and p[k + 2][0] == "node" and p[k + 4][0] == "node"
+                    and p[k + 1][0] == "rel" and p[k + 1][2] == "transmits"
+                    and p[k + 3][0] == "rel" and p[k + 3][2] == "transmits"):
+                merged.append(("node", f"{p[k][1]} sends {p[k + 2][1]} to {p[k + 4][1]}"))
+                k += 5
+            else:
+                merged.append(p[k])
+                k += 1
+        pieces = merged
         out = ""
-        for idx, (kind, txt) in enumerate(pieces):
+        for idx, piece in enumerate(pieces):
+            kind, txt = piece[0], piece[1]
             if idx == 0:
                 out = txt
             else:
